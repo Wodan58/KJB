@@ -1,7 +1,7 @@
 /*
     module  : compare.h
-    version : 1.22
-    date    : 10/18/24
+    version : 1.25
+    date    : 02/23/26
 */
 #ifndef COMPARE_H
 #define COMPARE_H
@@ -11,6 +11,7 @@ static int is_null(pEnv env, Index node)
     switch (nodetype(node)) {
     case USR_:
     case ANON_FUNCT_:
+    default:
 	break;
     case BOOLEAN_:
     case CHAR_:

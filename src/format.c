@@ -1,7 +1,7 @@
 /*
     module  : format.c
-    version : 1.9
-    date    : 09/17/24
+    version : 1.11
+    date    : 02/04/26
 */
 #ifndef FORMAT_C
 #define FORMAT_C
@@ -33,15 +33,8 @@ void format_(pEnv env)
     format[6] = spec;
     NUMERICTYPE("format");
     leng = snprintf(0, 0, format, width, prec, nodevalue(env->stck).num) + 1;
-#ifdef NOBDW
-    result = malloc(leng);
-#else
     result = GC_malloc_atomic(leng);
-#endif
     snprintf(result, leng, format, width, prec, nodevalue(env->stck).num);
     UNARY(STRING_NEWNODE, result);
-#ifdef NOBDW
-    free(result);
-#endif
 }
 #endif

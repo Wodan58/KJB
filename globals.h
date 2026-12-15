@@ -1,17 +1,11 @@
 /* FILE: globals.h */
 /*
  *  module  : globals.h
- *  version : 1.120
- *  date    : 11/15/24
+ *  version : 1.135
+ *  date    : 02/23/26
  */
 #ifndef GLOBALS_H
 #define GLOBALS_H
-
-#ifdef MALLOC_DEBUG
-#include "rmalloc.h"
-#endif
-
-/* #define USE_KHASHL */
 
 #include <stdio.h>
 #include <string.h>
@@ -20,28 +14,24 @@
 #include <limits.h>
 #include <stdint.h>
 #include <setjmp.h>
-#include <signal.h>
 #include <assert.h>
 #include <math.h>
 #include <time.h>
 #include <inttypes.h>
 
 /*
+ * A call to system() is not allowed in WINDOWS_S. It is a kind of security
+ * leak and can be disabled here.
+ */
+#define ALLOW_SYSTEM_CALLS
+
+/*
  * Certain compilers are likely to compile for the Windows platform and that
  * means that WINDOWS can be set. Other compilers need to set this explicitly,
  * if so desired.
  */
-#if defined(_MSC_VER) || defined(__MINGW64_VERSION_MAJOR) || defined(__TINYC__)
+#if defined(_MSC_VER) || defined(__MINGW32__) || defined(__TINYC__)
 #define WINDOWS
-#endif
-
-/*
- * The system call doesn't work when Windows is run in S-mode, so it might just
- * as well be disabled, regardless of the compiler that is used. It is a bit of
- * a security leak anyways.
- */
-#ifdef WINDOWS
-#define WINDOWS_S
 #endif
 
 #ifdef WINDOWS
@@ -61,42 +51,30 @@
 #include <sys/ioctl.h>
 #endif
 
-#ifndef NOBDW
-#ifdef _MSC_VER
-#include "gc-8.2.8/include/gc.h"
-#else
+/*
+ * The path to the gc-header must be set with -I on the command line.
+ */
 #include <gc.h>
-#endif
-#else
-#include "gc.h"
-#endif
 #include "kvec.h"
-#ifdef USE_KHASHL
 #include "khashl.h"
-#else
-#include "khash.h"
-#endif
 
 #ifdef NOBDW
-#define nodetype(n)  env->memory[n].op
-#define nodeleng(n)  env->memory[n].len
-#define nodevalue(n) env->memory[n].u
-#define nextnode1(n) env->memory[n].next
-#define nextnode2(n) env->memory[nextnode1(n)].next
-#define nextnode3(n) env->memory[nextnode2(n)].next
-#define nextnode4(n) env->memory[nextnode3(n)].next
-#define nextnode5(n) env->memory[nextnode4(n)].next
+#define nodetype(n)	env->memory[n].op
+#define nodeleng(n)	env->memory[n].len
+#define nodevalue(n)	env->memory[n].u
+#define nextnode1(n)	env->memory[n].next
+#define nextnode2(n)	env->memory[nextnode1(n)].next
+#define nextnode3(n)	env->memory[nextnode2(n)].next
+#define nextnode4(n)	env->memory[nextnode3(n)].next
+#define nextnode5(n)	env->memory[nextnode4(n)].next
 #else
-#define nodetype(p)  (p)->op
-#define nodevalue(p) (p)->u
-#define nextnode1(p) (p)->next
-#define nextnode2(p) (nextnode1(p))->next
-#define nextnode3(p) (nextnode2(p))->next
-#define nextnode4(p) (nextnode3(p))->next
-#define nextnode5(p) (nextnode4(p))->next
-#ifdef TRACEGC
-#undef TRACEGC
-#endif
+#define nodetype(p)	(p)->op
+#define nodevalue(p)	(p)->u
+#define nextnode1(p)	(p)->next
+#define nextnode2(p)	(nextnode1(p))->next
+#define nextnode3(p)	(nextnode2(p))->next
+#define nextnode4(p)	(nextnode3(p))->next
+#define nextnode5(p)	(nextnode4(p))->next
 #endif
 
 #include "macros.h"
@@ -110,9 +88,9 @@
 #define SHELLESCAPE	'$'
 #define INPSTACKMAX	10
 #define INPLINEMAX	255
-#define BUFFERMAX	80	/* smaller buffer */
+#define BUFFERMAX	100	/* smaller buffer */
 #define HELPLINEMAX	72
-#define MAXNUM		40	/* even smaller buffer */
+#define MAXNUM		60	/* even smaller buffer */
 #define FILENAMEMAX	14
 #define DISPLAYMAX	10	/* nesting in HIDE & MODULE */
 #define INIECHOFLAG	0
@@ -141,7 +119,9 @@ enum {
     FILE_,
     BIGNUM_,
 
+#ifdef COMPILER
     LIST_PRIME_,
+#endif
 
     LIBRA,
     EQDEF,
@@ -215,22 +195,29 @@ typedef struct Token {
 
 typedef struct Entry {
     char *name;
-    unsigned char is_user, flags, is_ok, is_root, is_last, qcode, nofun, cflags;
+    unsigned char is_user, flags, is_ok, is_root, qcode, nofun, cflags;
     union {
 	Index body;
 	proc_t proc;
     } u;
 } Entry;
 
-#ifdef USE_KHASHL
 KHASHL_MAP_INIT(KH_LOCAL, symtab_t, symtab, const char *, int, kh_hash_str,
 		kh_eq_str)
 KHASHL_MAP_INIT(KH_LOCAL, funtab_t, funtab, uint64_t, int, kh_hash_uint64,
 		kh_eq_generic)
-#else
-KHASH_MAP_INIT_STR(Symtab, int)
-KHASH_MAP_INIT_INT64(Funtab, int)
-#endif
+
+/*
+ * Anonymous vectors are now a thing of the past. They cannot be passed as a
+ * parameter and although such usage is not required, it is better to use named
+ * vectors going forward.
+ */
+typedef char *char_p;		/* pointer to char */
+typedef char char_s;		/* dynamic string */
+typedef char char_b;		/* push back buffer */
+typedef struct {
+    Index from, *to;
+} pair_t;
 
 typedef struct Env {
     jmp_buf finclude;		/* return point in finclude */
@@ -247,25 +234,24 @@ typedef struct Env {
     char *filename;		/* first include file */
     char *homedir;		/* HOME or HOMEPATH */
     char *mod_name;		/* name of module */
-    vector(char *) *pathnames;	/* pathnames to be searched when including */
-    vector(char) *string;	/* value */
-    vector(char) *pushback;	/* push back buffer */
+    vector(char_p) *pathnames;	/* pathnames to be searched when including */
+    vector(char_s) *string;	/* value */
+    vector(char_b) *pushback;	/* push back buffer */
     vector(Token) *tokens;	/* read ahead table */
     vector(Entry) *symtab;	/* symbol table */
-#ifdef USE_KHASHL
     symtab_t *hash;		/* hash tables that index the symbol table */
     funtab_t *prim;
-#else
-    khash_t(Symtab) *hash;
-    khash_t(Funtab) *prim;
-#endif
     Types bucket;		/* used by NEWNODE defines */
 #ifdef NOBDW
     clock_t gc_clock;
+    vector(pair_t) *gc_stack;	/* garbage collection w/o recursion, sort of */
     Node *memory;		/* dynamic memory */
-    Index conts, dump, dump1, dump2, dump3, dump4, dump5, inits;
+    Node *old_memory;
+    size_t memorymax;
+    Index memoryindex, mem_low;
+    Index dump, dump1, dump2, dump3, dump4, dump5, inits;
 #endif
-    Index prog, stck;
+    Index prog, stck, conts;
 #ifdef COMPILER
     FILE *declfp, *outfp;
 #endif
@@ -288,10 +274,13 @@ typedef struct Env {
     unsigned char overwrite;
     unsigned char printing;
     unsigned char finclude_busy;
-    unsigned char flibrary_busy;
     unsigned char variable_busy;
-    signed char bytecoding;	/* BDW only */
-    signed char compiling;	/* BDW only */
+#ifdef NOBDW
+    unsigned char flibrary_busy;
+#else
+    signed char bytecoding;
+    signed char compiling;
+#endif
 } Env;
 
 typedef struct table_t {
@@ -364,7 +353,8 @@ void print(pEnv env);
 /* repl.c */
 void repl(pEnv env);
 /* setraw.c */
-void SetRaw(pEnv env);
+void SetRaw(void);
+void SetNormal(void);
 /* symbol.c */
 int lookup(pEnv env, char *name);
 int enteratom(pEnv env, char *name);
@@ -372,36 +362,40 @@ int compound_def(pEnv env, int ch);
 /* undefs.c */
 void hide_inner_modules(pEnv env, int flag);
 /* write.c */
+void writechar(int ch, char *str);
+void writestring(int ch, char *str);
 void writefactor(pEnv env, Index n, FILE *fp);
 void writeterm(pEnv env, Index n, FILE *fp);
 #ifdef BYTECODE
 /* bytecode.c */
 void bytecode(pEnv env, Node *list);
-void initbytes(pEnv env);
+void initbytes(pEnv env, char *ext);
 void exitbytes(pEnv env);
 /* compeval.c */
 void compeval(pEnv env, FILE *fp);
-/* computil.c */
-Node *reverse(Node *cur);
-char *outputfile(char *inputfile, char *suffix);
 /* dumpbyte.c */
 void dumpbyte(pEnv env, FILE *fp);
 /* optimize.c */
 void optimize(pEnv env, FILE *fp);
+/* renumber.c */
+void renumber(pEnv env, FILE *fp);
+#endif
+#if defined(BYTECODE) || defined(COMPILER)
+/* computil.c */
+Node *reverse(Node *cur);
+char *outputfile(char *inputfile, char *suffix);
+#endif
+#if defined(BYTECODE) || defined(COMPILER) || defined(RUNBYTES)
 /* readbyte.c */
 void readbyte(pEnv env, FILE *fp);
-unsigned char *readfile(FILE *fp);
 #endif
 #ifdef COMPILER
 /* compiler.c */
 void printnode(pEnv env, Node *node);
 void printstack(pEnv env);
 void compile(pEnv env, Node *node);
-void initcompile(pEnv env);
+void initcompile(pEnv env, int joy);
 void exitcompile(pEnv env);
-/* computil.c */
-Node *reverse(Node *cur);
-char *outputfile(char *inputfile, char *suffix);
 /* identify.c */
 const char *identifier(const char *str);
 const char *unidentify(const char *str);
